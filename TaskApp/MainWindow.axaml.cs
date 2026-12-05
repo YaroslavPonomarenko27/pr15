@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
@@ -12,22 +12,21 @@ public class TaskItem
 {
     public string Title { get; set; } = string.Empty;
     public bool IsCompleted { get; set; }
-    public override string ToString() => IsCompleted ? $"[✓] {Title} (Виконано)" : $"[ ] {Title}";
 }
 
 public partial class MainWindow : Window
 {
-    private readonly ObservableCollection<TaskItem> _tasks = new();
+    private readonly List<TaskItem> _tasks = new();
     private readonly TextBox _taskInput;
-    private readonly ListBox _tasksListBox;
+    private readonly StackPanel _tasksContainer;
     private readonly TextBlock _errorText;
     private readonly TextBlock _counterText;
 
     public MainWindow()
     {
-        Title = "Менеджер завдань (C# / Avalonia UI)";
-        Width = 520;
-        Height = 460;
+        Title = "Менеджер завдань — Компоненти UserControl (ПР16)";
+        Width = 600;
+        Height = 480;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
 
         var rootGrid = new Grid
@@ -38,7 +37,7 @@ public partial class MainWindow : Window
 
         var header = new TextBlock
         {
-            Text = "Менеджер завдань",
+            Text = "Менеджер завдань (UserControl)",
             FontSize = 20,
             FontWeight = FontWeight.Bold,
             Margin = new Thickness(0, 0, 0, 15)
@@ -54,7 +53,7 @@ public partial class MainWindow : Window
 
         _taskInput = new TextBox
         {
-            Watermark = "Введіть назву нового завдання...",
+            PlaceholderText = "Введіть назву нового завдання...",
             VerticalContentAlignment = VerticalAlignment.Center,
             Height = 36,
             Margin = new Thickness(0, 0, 10, 0)
@@ -73,14 +72,14 @@ public partial class MainWindow : Window
         inputGrid.Children.Add(_taskInput);
         inputGrid.Children.Add(addButton);
 
-        _tasksListBox = new ListBox
+        // Контейнер для повторно використовуваних карток TaskItemControl
+        _tasksContainer = new StackPanel();
+        var scrollViewer = new ScrollViewer
         {
-            ItemsSource = _tasks,
-            Margin = new Thickness(0, 5, 0, 10),
-            BorderThickness = new Thickness(1),
-            BorderBrush = Brushes.Gray
+            Content = _tasksContainer,
+            Margin = new Thickness(0, 5, 0, 10)
         };
-        Grid.SetRow(_tasksListBox, 2);
+        Grid.SetRow(scrollViewer, 2);
 
         _errorText = new TextBlock
         {
@@ -91,46 +90,25 @@ public partial class MainWindow : Window
         };
         Grid.SetRow(_errorText, 3);
 
-        var bottomGrid = new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("*, Auto, Auto")
-        };
-        Grid.SetRow(bottomGrid, 4);
-
         _counterText = new TextBlock
         {
-            Text = "Невиконаних завдань: 0",
             FontWeight = FontWeight.SemiBold,
             VerticalAlignment = VerticalAlignment.Center
         };
-        Grid.SetColumn(_counterText, 0);
-
-        var toggleButton = new Button
-        {
-            Content = "Виконано / Скасувати",
-            Margin = new Thickness(0, 0, 10, 0)
-        };
-        toggleButton.Click += OnToggleDoneClick;
-        Grid.SetColumn(toggleButton, 1);
-
-        var deleteButton = new Button
-        {
-            Content = "Видалити"
-        };
-        deleteButton.Click += OnDeleteClick;
-        Grid.SetColumn(deleteButton, 2);
-
-        bottomGrid.Children.Add(_counterText);
-        bottomGrid.Children.Add(toggleButton);
-        bottomGrid.Children.Add(deleteButton);
+        Grid.SetRow(_counterText, 4);
 
         rootGrid.Children.Add(header);
         rootGrid.Children.Add(inputGrid);
-        rootGrid.Children.Add(_tasksListBox);
+        rootGrid.Children.Add(scrollViewer);
         rootGrid.Children.Add(_errorText);
-        rootGrid.Children.Add(bottomGrid);
+        rootGrid.Children.Add(_counterText);
 
         Content = rootGrid;
+
+        // Початкові два завдання для демонстрації двох екземплярів компонентів
+        _tasks.Add(new TaskItem { Title = "Підготувати конспект", IsCompleted = false });
+        _tasks.Add(new TaskItem { Title = "Зробити практичну", IsCompleted = false });
+        RenderTasks();
     }
 
     private void OnAddClick(object? sender, RoutedEventArgs e)
@@ -142,39 +120,49 @@ public partial class MainWindow : Window
             _errorText.IsVisible = true;
             return;
         }
+
         _errorText.IsVisible = false;
         _tasks.Add(new TaskItem { Title = text, IsCompleted = false });
         _taskInput.Text = string.Empty;
-        UpdatePendingCounter();
+        RenderTasks();
     }
 
-    private void OnToggleDoneClick(object? sender, RoutedEventArgs e)
+    // Повторне використання TaskItemControl для кожного елемента списку
+    private void RenderTasks()
     {
-        if (_tasksListBox.SelectedItem is not TaskItem selectedTask)
+        _tasksContainer.Children.Clear();
+
+        foreach (var task in _tasks)
         {
-            _errorText.Text = "Оберіть завдання зі списку.";
-            _errorText.IsVisible = true;
-            return;
+            var itemControl = new TaskItemControl
+            {
+                TaskTitle = task.Title,
+                IsCompleted = task.IsCompleted
+            };
+
+            // Підписка на подію зміни статусу в компоненті
+            itemControl.StatusToggled += (_, _) =>
+            {
+                task.IsCompleted = itemControl.IsCompleted;
+                UpdatePendingCounter();
+            };
+
+            // Підписка на подію видалення в компоненті
+            itemControl.DeleteRequested += (_, _) =>
+            {
+                _tasks.Remove(task);
+                RenderTasks();
+            };
+
+            _tasksContainer.Children.Add(itemControl);
         }
-        _errorText.IsVisible = false;
-        selectedTask.IsCompleted = !selectedTask.IsCompleted;
-        int index = _tasks.IndexOf(selectedTask);
-        if (index >= 0) { _tasks[index] = selectedTask; _tasksListBox.SelectedIndex = index; }
+
         UpdatePendingCounter();
     }
 
-    private void OnDeleteClick(object? sender, RoutedEventArgs e)
+    private void UpdatePendingCounter()
     {
-        if (_tasksListBox.SelectedItem is not TaskItem selectedTask)
-        {
-            _errorText.Text = "Оберіть завдання для видалення.";
-            _errorText.IsVisible = true;
-            return;
-        }
-        _errorText.IsVisible = false;
-        _tasks.Remove(selectedTask);
-        UpdatePendingCounter();
+        int pending = _tasks.Count(t => !t.IsCompleted);
+        _counterText.Text = $"Всього завдань: {_tasks.Count} | Невиконаних: {pending}";
     }
-
-    private void UpdatePendingCounter() => _counterText.Text = $"Невиконаних завдань: {_tasks.Count(t => !t.IsCompleted)}";
 }
